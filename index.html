@@ -28,7 +28,7 @@
   vars.origin = location.origin;
   vars.playsinline = 1;
 
-  var player = null, ready = false;
+  var player = null, ready = false, lastT = null, adOn = false;
   var CALLS = ['playVideo','pauseVideo','stopVideo','setVolume','mute','unMute','nextVideo','previousVideo','cuePlaylist','loadPlaylist',
                'loadVideoById','cueVideoById','setLoop','setShuffle','seekTo','playVideoAt'];
 
@@ -40,6 +40,9 @@
     try{ d.index = player.getPlaylistIndex(); }catch(e){}
     try{ d.volume = player.getVolume(); }catch(e){}
     try{ d.title = (player.getVideoData() || {}).title || ''; }catch(e){}
+    // during a YouTube ad the player says "not started" (-1) while the clock runs: report that as playing,
+    // so the app doesn't give up on the mix
+    if(adOn && d.state === -1) d.state = 1;
     return d;
   }
   function send(m){ m.rfp = 1; m.snap = snap(); try{ window.parent.postMessage(m, '*'); }catch(e){} }
@@ -60,7 +63,16 @@
       onError: function(e){ send({ev: 'error', data: e.data}); }
     }});
   };
-  setInterval(function(){ if(ready) send({ev: 'snap'}); }, 1000);
+  setInterval(function(){
+    if(!ready) return;
+    var st = -2, t = null;
+    try{ st = player.getPlayerState(); t = player.getCurrentTime(); }catch(e){}
+    var wasAd = adOn;
+    adOn = st === -1 && lastT !== null && t !== null && t !== lastT;
+    lastT = t;
+    if(adOn && !wasAd) send({ev: 'state', data: 1});
+    else send({ev: 'snap'});
+  }, 1000);
 
   var s = document.createElement('script');
   s.src = 'https://www.youtube.com/iframe_api';
