@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>RideForge music player</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #p,#p iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#8592ad;font:14px system-ui,sans-serif;text-align:center;padding:12px}
+</style>
+</head>
+<body>
+<div id="msg">RideForge music player</div>
+<div id="p"></div>
+<script>
+// The YouTube player for the RideForge iPhone app.
+// iPhone apps load their pages from inside the app, so YouTube can't tell which site is asking and refuses to play
+// (error 153). This page lives on a normal website, so YouTube accepts it. The app shows it in a frame and sends
+// it simple commands (play, pause, volume, next song, load a mix); the page reports back what is playing.
+// It stores nothing and sends nothing anywhere except to the app that shows it.
+(function(){
+  if(window.parent === window){ return; } // opened on its own: nothing to do
+  var vars = {};
+  try{ vars = JSON.parse(decodeURIComponent(location.hash.slice(1)) || '{}'); }catch(e){}
+  delete vars.origin; delete vars.widget_referrer;
+  vars.origin = location.origin;
+  vars.playsinline = 1;
+
+  var player = null, ready = false;
+  var CALLS = ['playVideo','pauseVideo','stopVideo','setVolume','mute','unMute','nextVideo','previousVideo','cuePlaylist','loadPlaylist',
+               'loadVideoById','cueVideoById','setLoop','setShuffle','seekTo','playVideoAt'];
+
+  function snap(){
+    if(!ready) return null;
+    var d = {};
+    try{ d.state = player.getPlayerState(); }catch(e){}
+    try{ d.time = player.getCurrentTime(); }catch(e){}
+    try{ d.index = player.getPlaylistIndex(); }catch(e){}
+    try{ d.volume = player.getVolume(); }catch(e){}
+    try{ d.title = (player.getVideoData() || {}).title || ''; }catch(e){}
+    return d;
+  }
+  function send(m){ m.rfp = 1; m.snap = snap(); try{ window.parent.postMessage(m, '*'); }catch(e){} }
+
+  window.addEventListener('message', function(e){
+    if(e.source !== window.parent) return;
+    var d = e.data; if(!d || d.rfp !== 1 || !ready) return;
+    if(CALLS.indexOf(d.cmd) < 0) return;
+    try{ player[d.cmd].apply(player, Array.isArray(d.args) ? d.args : []); }catch(err){}
+    setTimeout(function(){ send({ev: 'snap'}); }, 60);
+  });
+
+  window.onYouTubeIframeAPIReady = function(){
+    document.getElementById('msg').remove();
+    player = new YT.Player('p', {width: '100%', height: '100%', playerVars: vars, events: {
+      onReady: function(){ ready = true; send({ev: 'ready'}); },
+      onStateChange: function(e){ send({ev: 'state', data: e.data}); },
+      onError: function(e){ send({ev: 'error', data: e.data}); }
+    }});
+  };
+  setInterval(function(){ if(ready) send({ev: 'snap'}); }, 1000);
+
+  var s = document.createElement('script');
+  s.src = 'https://www.youtube.com/iframe_api';
+  s.onerror = function(){ send({ev: 'offline'}); };
+  document.head.appendChild(s);
+})();
+</script>
+</body>
+</html>
